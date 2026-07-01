@@ -11,7 +11,7 @@ def _seed_run(tmp_path):
     engine = get_engine(f"sqlite:///{tmp_path}/test.db")
     init_db(engine)
     with session_scope(engine) as session:
-        run = create_scan_run(session, "Acme Corp")
+        run = create_scan_run(session, "Acme Corp", "github")
         upsert_candidate(
             session,
             run,

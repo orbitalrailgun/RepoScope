@@ -24,7 +24,7 @@ def test_upsert_dedupes_within_and_across_runs(tmp_path):
     init_db(engine)
 
     with session_scope(engine) as session:
-        run1 = create_scan_run(session, "Acme Corp")
+        run1 = create_scan_run(session, "Acme Corp", "github")
         _, is_new_1 = upsert_candidate(session, run1, _dto())
         _, is_new_2 = upsert_candidate(session, run1, _dto(matched_query='"acme.com" secret'))
         finish_scan_run(session, run1, queries_run=2)
@@ -37,7 +37,7 @@ def test_upsert_dedupes_within_and_across_runs(tmp_path):
         assert candidates[0].times_seen == 2
 
     with session_scope(engine) as session:
-        run2 = create_scan_run(session, "Acme Corp")
+        run2 = create_scan_run(session, "Acme Corp", "github")
         _, is_new_3 = upsert_candidate(session, run2, _dto())
         finish_scan_run(session, run2, queries_run=1)
 

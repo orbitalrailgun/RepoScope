@@ -11,8 +11,9 @@ from reposcope import __version__
 from reposcope.config import get_settings
 from reposcope.export.generic import export_candidates
 from reposcope.logging_config import configure_logging
-from reposcope.pipeline.orchestrator import run_github_scan
+from reposcope.pipeline.orchestrator import run_scan
 from reposcope.profile import ProfileLoadError, load_profile
+from reposcope.providers.factory import PROVIDER_NAMES, build_provider
 from reposcope.storage.db import get_engine, init_db, session_scope
 
 app = typer.Typer(add_completion=False, help="RepoScope - OSINT recon for company-linked public repositories.")
@@ -72,58 +73,82 @@ def init_profile(path: Path = typer.Argument(..., help="Where to create a new co
     console.print(f"[green]Created profile template at {path}[/green] - edit it, then run `reposcope validate-profile {path}`.")
 
 
+def _missing_credentials_hint(provider_name: str, settings) -> str | None:
+    if provider_name == "github" and not settings.github_token_pool:
+        return "No GITHUB_TOKENS configured - running anonymous (code search will be skipped)."
+    if provider_name == "gitlab" and not settings.gitlab_token_pool:
+        return "No GITLAB_TOKENS configured - running anonymous (lower rate limits, blob search may be restricted)."
+    if provider_name == "bitbucket" and not (settings.bitbucket_username and settings.bitbucket_app_password_pool):
+        return "No BITBUCKET_USERNAME/BITBUCKET_APP_PASSWORDS configured - running anonymous (public workspaces only, no search API exists anyway)."
+    return None
+
+
 @app.command("scan")
 def scan(
     path: Path = typer.Argument(..., help="Path to a company profile YAML file."),
-    export_path: Path = typer.Option(None, "--export", "-o", help="Write results to this file."),
+    providers: list[str] = typer.Option(
+        list(PROVIDER_NAMES), "--provider", help="Provider(s) to scan (repeatable). Defaults to all of: " + ", ".join(PROVIDER_NAMES)
+    ),
+    export_path: Path = typer.Option(None, "--export", "-o", help="Write combined results across all scanned providers to this file."),
     export_format: str = typer.Option("json", "--format", help="Export format: json or csv."),
     max_search_queries: int = typer.Option(
-        20, "--max-search-queries", help="Cap on GitHub Search API queries (code/repositories/users share one rate-limit bucket)."
+        20, "--max-search-queries", help="Cap on search-API queries per provider (code/repositories/users share one rate-limit bucket)."
     ),
     cache_ttl_seconds: int = typer.Option(
         None, "--cache-ttl-seconds", help="Reuse cached query results younger than this (default: REPOSCOPE_CACHE_TTL_SECONDS, 0 disables caching)."
     ),
 ) -> None:
-    """Search GitHub for repositories/users linked to the company profile."""
+    """Search configured providers (GitHub/GitLab/Bitbucket) for repositories/users linked to the company profile."""
     profile = load_profile(path)
     settings = get_settings()
+    ttl = settings.cache_ttl_seconds if cache_ttl_seconds is None else cache_ttl_seconds
 
-    if not settings.github_token_pool:
-        console.print(
-            "[yellow]No GITHUB_TOKENS configured - running anonymous. "
-            "Code search will be skipped (GitHub requires auth for it) and other limits are tight.[/yellow]"
-        )
+    unknown = sorted(set(providers) - set(PROVIDER_NAMES))
+    if unknown:
+        console.print(f"[red]Unknown provider(s): {', '.join(unknown)}. Expected one of: {', '.join(PROVIDER_NAMES)}.[/red]")
+        raise typer.Exit(code=1)
 
     engine = get_engine(settings.db_dsn)
     init_db(engine)
 
+    scan_run_ids: list[int] = []
+
     with session_scope(engine) as session:
-        summary = run_github_scan(
-            profile, settings, session, max_search_queries=max_search_queries, cache_ttl_seconds=cache_ttl_seconds
-        )
+        for provider_name in providers:
+            hint = _missing_credentials_hint(provider_name, settings)
+            if hint:
+                console.print(f"[yellow]{hint}[/yellow]")
 
-        table = Table(title=f"Scan #{summary.scan_run_id} - {profile.name}")
-        table.add_column("Metric")
-        table.add_column("Value")
-        table.add_row("Queries run", str(summary.queries_run))
-        table.add_row("Cache hits", str(summary.cache_hits))
-        table.add_row("Candidates found", str(summary.candidates_found))
-        table.add_row("New candidates (ever seen)", str(summary.new_candidates))
-        if summary.diff.previous_run_id is None:
-            table.add_row("Compared to previous scan", "no previous scan of this profile")
-        else:
-            prev_id = summary.diff.previous_run_id
-            table.add_row(f"New since scan #{prev_id}", str(len(summary.diff.new_candidates)))
-            table.add_row(f"No longer found since scan #{prev_id}", str(len(summary.diff.missing_candidates)))
-        console.print(table)
+            provider = build_provider(provider_name, settings, session)
+            try:
+                summary = run_scan(profile, session, provider, max_search_queries=max_search_queries, cache_ttl_seconds=ttl)
+            finally:
+                provider.close()
 
-        if summary.diff.missing_candidates:
-            console.print("[yellow]No longer found (may be deleted/renamed/private, or just outside this run's query cap):[/yellow]")
-            for candidate in summary.diff.missing_candidates:
-                console.print(f"  - {candidate.url}")
+            scan_run_ids.append(summary.scan_run_id)
+
+            table = Table(title=f"[{provider_name}] Scan #{summary.scan_run_id} - {profile.name}")
+            table.add_column("Metric")
+            table.add_column("Value")
+            table.add_row("Queries run", str(summary.queries_run))
+            table.add_row("Cache hits", str(summary.cache_hits))
+            table.add_row("Candidates found", str(summary.candidates_found))
+            table.add_row("New candidates (ever seen)", str(summary.new_candidates))
+            if summary.diff.previous_run_id is None:
+                table.add_row("Compared to previous scan", "no previous scan of this profile+provider")
+            else:
+                prev_id = summary.diff.previous_run_id
+                table.add_row(f"New since scan #{prev_id}", str(len(summary.diff.new_candidates)))
+                table.add_row(f"No longer found since scan #{prev_id}", str(len(summary.diff.missing_candidates)))
+            console.print(table)
+
+            if summary.diff.missing_candidates:
+                console.print("[yellow]No longer found (may be deleted/renamed/private, or just outside this run's query cap):[/yellow]")
+                for candidate in summary.diff.missing_candidates:
+                    console.print(f"  - {candidate.url}")
 
         if export_path:
-            count = export_candidates(session, summary.scan_run_id, export_path, export_format)
+            count = export_candidates(session, scan_run_ids, export_path, export_format)
             console.print(f"[green]Exported {count} candidates to {export_path}[/green]")
 
 

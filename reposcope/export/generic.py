@@ -20,27 +20,37 @@ FIELDS = [
 ]
 
 
-def _rows_for_run(session: Session, scan_run_id: int) -> list[dict]:
+def _rows_for_runs(session: Session, scan_run_ids: list[int]) -> list[dict]:
     rows = []
-    for candidate in list_candidates_for_run(session, scan_run_id):
-        matched_queries = sorted({e.matched_query for e in candidate.evidences if e.scan_run_id == scan_run_id})
-        rows.append(
-            {
-                "provider": candidate.provider,
-                "kind": candidate.kind,
-                "url": candidate.url,
-                "owner_login": candidate.owner_login,
-                "display_name": candidate.display_name,
-                "matched_query": "; ".join(matched_queries),
-                "confidence_score": None,  # populated once the AI triage agent lands (Phase 4)
-                "times_seen": candidate.times_seen,
-            }
-        )
+    seen_candidate_ids: set[int] = set()
+
+    for scan_run_id in scan_run_ids:
+        for candidate in list_candidates_for_run(session, scan_run_id):
+            if candidate.id in seen_candidate_ids:
+                continue
+            seen_candidate_ids.add(candidate.id)
+
+            matched_queries = sorted(
+                {e.matched_query for e in candidate.evidences if e.scan_run_id in scan_run_ids}
+            )
+            rows.append(
+                {
+                    "provider": candidate.provider,
+                    "kind": candidate.kind,
+                    "url": candidate.url,
+                    "owner_login": candidate.owner_login,
+                    "display_name": candidate.display_name,
+                    "matched_query": "; ".join(matched_queries),
+                    "confidence_score": None,  # populated once the AI triage agent lands (Phase 4)
+                    "times_seen": candidate.times_seen,
+                }
+            )
     return rows
 
 
-def export_candidates(session: Session, scan_run_id: int, path: Path, fmt: str = "json") -> int:
-    rows = _rows_for_run(session, scan_run_id)
+def export_candidates(session: Session, scan_run_ids: int | list[int], path: Path, fmt: str = "json") -> int:
+    ids = [scan_run_ids] if isinstance(scan_run_ids, int) else list(scan_run_ids)
+    rows = _rows_for_runs(session, ids)
     path.parent.mkdir(parents=True, exist_ok=True)
 
     if fmt == "json":

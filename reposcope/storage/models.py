@@ -15,6 +15,7 @@ class ScanRun(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     profile_name: Mapped[str] = mapped_column(String(255))
+    provider: Mapped[str] = mapped_column(String(32), default="github")
     started_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="running")

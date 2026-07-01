@@ -3,7 +3,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-import reposcope.pipeline.orchestrator as orchestrator
+import reposcope.cli as cli_module
 from reposcope.cli import app
 from reposcope.providers.base import Candidate
 
@@ -19,6 +19,9 @@ class FakeGitHubProvider:
 
     def close(self):
         pass
+
+    def render_query(self, intent):
+        return f'"{intent.term}" {intent.keyword}' if intent.keyword else f'"{intent.term}"'
 
     def list_org_repos(self, org):
         return [
@@ -62,12 +65,21 @@ class FakeGitHubProvider:
 def test_scan_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setenv("REPOSCOPE_DB_DSN", f"sqlite:///{tmp_path}/reposcope.db")
     monkeypatch.delenv("GITHUB_TOKENS", raising=False)
-    monkeypatch.setattr(orchestrator, "GitHubProvider", FakeGitHubProvider)
+    monkeypatch.setattr(cli_module, "build_provider", lambda name, settings, session: FakeGitHubProvider())
 
     export_path = tmp_path / "results.json"
     result = runner.invoke(
         app,
-        ["scan", str(EXAMPLE_PROFILE), "--export", str(export_path), "--max-search-queries", "3"],
+        [
+            "scan",
+            str(EXAMPLE_PROFILE),
+            "--provider",
+            "github",
+            "--export",
+            str(export_path),
+            "--max-search-queries",
+            "3",
+        ],
     )
 
     assert result.exit_code == 0, result.stdout

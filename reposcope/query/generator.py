@@ -18,8 +18,8 @@ SECRET_KEYWORDS: list[str] = [
     "DATABASE_URL",
 ]
 
-# Direct lookups (org/user repo listing) use GitHub's Core API budget, not the much
-# tighter Search API budget, so they get a generous cap independent of max_search_queries.
+# Direct lookups (org/user repo listing) use each provider's general-purpose API budget,
+# not the much tighter search budget, so they get a generous cap independent of max_search_queries.
 _MAX_DIRECT_LOOKUPS = 200
 
 
@@ -30,16 +30,21 @@ class DirectLookup:
 
 
 @dataclass
-class SearchQuery:
+class SearchIntent:
+    """A provider-agnostic search signal: 'look for this term (optionally combined with
+    this leak-indicator keyword) as this kind of search'. Each provider renders its own
+    native query syntax from this - see SourceProvider.render_query()."""
+
     kind: Literal["code", "repositories", "users"]
-    query: str
+    term: str
+    keyword: str | None
     priority: int
 
 
 @dataclass
-class GithubQueryPlan:
+class QueryPlan:
     direct: list[DirectLookup] = field(default_factory=list)
-    search: list[SearchQuery] = field(default_factory=list)
+    search: list[SearchIntent] = field(default_factory=list)
 
 
 def _dedup(items: list[str]) -> list[str]:
@@ -52,62 +57,63 @@ def _dedup(items: list[str]) -> list[str]:
     return out
 
 
-def generate_github_queries(profile: CompanyProfile, max_search_queries: int = 20) -> GithubQueryPlan:
-    """Build a GitHub query plan from a company profile.
+def generate_query_plan(profile: CompanyProfile, provider: str, max_search_queries: int = 20) -> QueryPlan:
+    """Build a provider-scoped query plan from a company profile.
 
-    Search-API-bound queries (code/repositories/users) share one rate-limit bucket, so
-    they are ranked by expected signal and capped at max_search_queries. Direct lookups
-    (known orgs, employee usernames) use the separate Core API budget and aren't capped
-    the same way.
+    Search intents are provider-agnostic (a term + optional keyword) and ranked by
+    expected signal, then capped at max_search_queries since search APIs share one
+    rate-limit bucket. Direct lookups (known orgs for this specific provider, employee
+    usernames) use each provider's general API budget and aren't capped the same way.
     """
-    plan = GithubQueryPlan()
+    plan = QueryPlan()
 
-    for org in _dedup(profile.known_orgs.github)[:_MAX_DIRECT_LOOKUPS]:
+    known_orgs: list[str] = getattr(profile.known_orgs, provider, [])
+    for org in _dedup(known_orgs)[:_MAX_DIRECT_LOOKUPS]:
         plan.direct.append(DirectLookup(kind="org_repos", value=org))
 
     employee_usernames = _dedup([u for emp in profile.employees for u in emp.usernames])
     for username in employee_usernames[:_MAX_DIRECT_LOOKUPS]:
         plan.direct.append(DirectLookup(kind="user_repos", value=username))
 
-    ranked: list[SearchQuery] = []
+    ranked: list[SearchIntent] = []
 
     # Priority 0: exact employee-email hits in code - specific, low false-positive rate.
     emails = _dedup([e for emp in profile.employees for e in emp.emails])
     for email in emails:
-        ranked.append(SearchQuery(kind="code", query=f'"{email}"', priority=0))
+        ranked.append(SearchIntent(kind="code", term=email, keyword=None, priority=0))
 
     domains = _dedup(profile.domains)
     for domain in domains:
         for keyword in SECRET_KEYWORDS:
-            ranked.append(SearchQuery(kind="code", query=f'"{domain}" {keyword}', priority=1))
+            ranked.append(SearchIntent(kind="code", term=domain, keyword=keyword, priority=1))
 
     brand_terms = _dedup(profile.brands + profile.aliases)
     for term in brand_terms:
         for keyword in SECRET_KEYWORDS:
-            ranked.append(SearchQuery(kind="code", query=f'"{term}" {keyword}', priority=2))
+            ranked.append(SearchIntent(kind="code", term=term, keyword=keyword, priority=2))
 
     if profile.name:
         for keyword in SECRET_KEYWORDS:
-            ranked.append(SearchQuery(kind="code", query=f'"{profile.name}" {keyword}', priority=3))
+            ranked.append(SearchIntent(kind="code", term=profile.name, keyword=keyword, priority=3))
 
     for term in _dedup([profile.name, *profile.aliases, *profile.brands]):
-        ranked.append(SearchQuery(kind="repositories", query=f'"{term}" in:name,description,readme', priority=4))
+        ranked.append(SearchIntent(kind="repositories", term=term, keyword=None, priority=4))
 
     for domain in domains:
-        ranked.append(SearchQuery(kind="users", query=f'"{domain}" in:bio', priority=5))
+        ranked.append(SearchIntent(kind="users", term=domain, keyword=None, priority=5))
 
     ranked.sort(key=lambda q: q.priority)
 
-    seen: set[tuple[str, str]] = set()
-    capped: list[SearchQuery] = []
-    for query in ranked:
-        key = (query.kind, query.query)
+    seen: set[tuple[str, str, str | None]] = set()
+    capped: list[SearchIntent] = []
+    for intent in ranked:
+        if len(capped) >= max_search_queries:
+            break
+        key = (intent.kind, intent.term, intent.keyword)
         if key in seen:
             continue
         seen.add(key)
-        capped.append(query)
-        if len(capped) >= max_search_queries:
-            break
+        capped.append(intent)
 
     plan.search = capped
     return plan

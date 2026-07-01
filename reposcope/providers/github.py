@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from reposcope.providers.base import Candidate, SourceProvider
+from reposcope.query.generator import SearchIntent
 from reposcope.ratelimit.token_pool import TokenPool, TokenStateStore
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,13 @@ class GitHubProvider(SourceProvider):
         self.client.close()
 
     # -- public API ----------------------------------------------------
+
+    def render_query(self, intent: SearchIntent) -> str:
+        if intent.kind == "code":
+            return f'"{intent.term}" {intent.keyword}' if intent.keyword else f'"{intent.term}"'
+        if intent.kind == "repositories":
+            return f'"{intent.term}" in:name,description,readme'
+        return f'"{intent.term}" in:bio'
 
     def search_code(self, query: str) -> list[Candidate]:
         if self.pool.is_anonymous:

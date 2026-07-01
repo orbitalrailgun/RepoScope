@@ -16,14 +16,14 @@ class ScanDiff:
 
 
 def compute_scan_diff(session: Session, run: ScanRun) -> ScanDiff:
-    """Compare this run's candidates against the previous run for the same profile.
+    """Compare this run's candidates against the previous run for the same profile+provider.
 
     "missing" candidates were matched last time but not this time - that can mean the
     repo/user is genuinely gone (deleted, renamed, made private), or simply that the
     capped query set for this run didn't happen to re-surface it. Treat it as a signal
     to double-check, not a hard guarantee the repo disappeared.
     """
-    previous = get_previous_scan_run(session, run.profile_name, run.id)
+    previous = get_previous_scan_run(session, run.profile_name, run.provider, run.id)
     current_candidates = {c.id: c for c in list_candidates_for_run(session, run.id)}
 
     if previous is None:

@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal
 
+from reposcope.query.generator import SearchIntent
+
 
 @dataclass
 class Candidate:
@@ -22,6 +24,11 @@ class SourceProvider(ABC):
     """Common interface for platform adapters (GitHub, GitLab, Bitbucket, ...)."""
 
     name: str
+
+    @abstractmethod
+    def render_query(self, intent: SearchIntent) -> str:
+        """Turn a provider-agnostic search intent into this provider's native query syntax."""
+        ...
 
     @abstractmethod
     def search_code(self, query: str) -> list[Candidate]: ...

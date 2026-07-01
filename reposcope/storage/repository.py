@@ -9,8 +9,8 @@ from reposcope.providers.base import Candidate as CandidateDTO
 from reposcope.storage.models import Candidate, Evidence, QueryCache, RateLimitState, ScanRun
 
 
-def create_scan_run(session: Session, profile_name: str) -> ScanRun:
-    run = ScanRun(profile_name=profile_name)
+def create_scan_run(session: Session, profile_name: str, provider: str) -> ScanRun:
+    run = ScanRun(profile_name=profile_name, provider=provider)
     session.add(run)
     session.flush()
     return run
@@ -70,10 +70,14 @@ def list_candidates_for_run(session: Session, run_id: int) -> list[Candidate]:
     return list(session.execute(stmt).scalars())
 
 
-def get_previous_scan_run(session: Session, profile_name: str, before_run_id: int) -> ScanRun | None:
+def get_previous_scan_run(session: Session, profile_name: str, provider: str, before_run_id: int) -> ScanRun | None:
     stmt = (
         select(ScanRun)
-        .where(ScanRun.profile_name == profile_name, ScanRun.id < before_run_id)
+        .where(
+            ScanRun.profile_name == profile_name,
+            ScanRun.provider == provider,
+            ScanRun.id < before_run_id,
+        )
         .order_by(ScanRun.id.desc())
         .limit(1)
     )
