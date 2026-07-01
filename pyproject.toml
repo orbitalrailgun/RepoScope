@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "reposcope"
-version = "0.1.0"
+version = "0.4.0"
 description = "OSINT recon tool: finds public repositories/accounts linked to a company for downstream secret-scanning (TokenLeak, TruffleHog, GitLeaks)."
 requires-python = ">=3.10"
 license = { text = "Proprietary" }
