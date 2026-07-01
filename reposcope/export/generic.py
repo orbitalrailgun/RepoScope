@@ -16,6 +16,8 @@ FIELDS = [
     "display_name",
     "matched_query",
     "confidence_score",
+    "triage_category",
+    "triage_reason",
     "times_seen",
 ]
 
@@ -41,7 +43,9 @@ def _rows_for_runs(session: Session, scan_run_ids: list[int]) -> list[dict]:
                     "owner_login": candidate.owner_login,
                     "display_name": candidate.display_name,
                     "matched_query": "; ".join(matched_queries),
-                    "confidence_score": None,  # populated once the AI triage agent lands (Phase 4)
+                    "confidence_score": candidate.confidence_score,  # null unless --ai-triage was used
+                    "triage_category": candidate.triage_category,
+                    "triage_reason": candidate.triage_reason,
                     "times_seen": candidate.times_seen,
                 }
             )

@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     llm_base_url: str = Field(default="http://localhost:11434/v1", alias="LLM_BASE_URL")
     llm_api_key: str = Field(default="ollama", alias="LLM_API_KEY")
     llm_model: str = Field(default="llama3.1", alias="LLM_MODEL")
+    ai_max_query_terms: int = Field(default=10, alias="REPOSCOPE_AI_MAX_QUERY_TERMS")
+    ai_triage_batch_size: int = Field(default=20, alias="REPOSCOPE_AI_TRIAGE_BATCH_SIZE")
+    ai_max_triage_candidates: int = Field(default=100, alias="REPOSCOPE_AI_MAX_TRIAGE_CANDIDATES")
 
     @property
     def github_token_pool(self) -> list[str]:

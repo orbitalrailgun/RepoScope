@@ -8,6 +8,7 @@ from rich.console import Console
 from rich.table import Table
 
 from reposcope import __version__
+from reposcope.ai.llm_client import LLMClient
 from reposcope.config import get_settings
 from reposcope.export.generic import export_candidates
 from reposcope.logging_config import configure_logging
@@ -97,6 +98,12 @@ def scan(
     cache_ttl_seconds: int = typer.Option(
         None, "--cache-ttl-seconds", help="Reuse cached query results younger than this (default: REPOSCOPE_CACHE_TTL_SECONDS, 0 disables caching)."
     ),
+    ai_queries: bool = typer.Option(
+        False, "--ai-queries/--no-ai-queries", help="Ask the configured LLM for extra company/brand-name search terms (never sees employee data)."
+    ),
+    ai_triage: bool = typer.Option(
+        False, "--ai-triage/--no-ai-triage", help="Ask the configured LLM to score candidate relevance (fills confidence_score in export)."
+    ),
 ) -> None:
     """Search configured providers (GitHub/GitLab/Bitbucket) for repositories/users linked to the company profile."""
     profile = load_profile(path)
@@ -107,6 +114,11 @@ def scan(
     if unknown:
         console.print(f"[red]Unknown provider(s): {', '.join(unknown)}. Expected one of: {', '.join(PROVIDER_NAMES)}.[/red]")
         raise typer.Exit(code=1)
+
+    llm_client = None
+    if ai_queries or ai_triage:
+        llm_client = LLMClient(settings.llm_base_url, settings.llm_api_key, settings.llm_model)
+        console.print(f"[cyan]AI enabled via {settings.llm_base_url} (model={settings.llm_model}).[/cyan]")
 
     engine = get_engine(settings.db_dsn)
     init_db(engine)
@@ -121,7 +133,19 @@ def scan(
 
             provider = build_provider(provider_name, settings, session)
             try:
-                summary = run_scan(profile, session, provider, max_search_queries=max_search_queries, cache_ttl_seconds=ttl)
+                summary = run_scan(
+                    profile,
+                    session,
+                    provider,
+                    max_search_queries=max_search_queries,
+                    cache_ttl_seconds=ttl,
+                    llm_client=llm_client,
+                    ai_queries=ai_queries,
+                    ai_triage=ai_triage,
+                    ai_max_query_terms=settings.ai_max_query_terms,
+                    ai_triage_batch_size=settings.ai_triage_batch_size,
+                    ai_max_triage_candidates=settings.ai_max_triage_candidates,
+                )
             finally:
                 provider.close()
 
@@ -134,6 +158,8 @@ def scan(
             table.add_row("Cache hits", str(summary.cache_hits))
             table.add_row("Candidates found", str(summary.candidates_found))
             table.add_row("New candidates (ever seen)", str(summary.new_candidates))
+            if ai_triage:
+                table.add_row("AI-triaged candidates", str(summary.ai_triaged))
             if summary.diff.previous_run_id is None:
                 table.add_row("Compared to previous scan", "no previous scan of this profile+provider")
             else:

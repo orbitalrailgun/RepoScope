@@ -60,6 +60,16 @@ def upsert_candidate(session: Session, run: ScanRun, dto: CandidateDTO) -> tuple
     return existing, is_new
 
 
+def update_triage(session: Session, candidate_id: int, *, confidence: float, category: str, reason: str) -> None:
+    candidate = session.get(Candidate, candidate_id)
+    if candidate is None:
+        return
+    candidate.confidence_score = confidence
+    candidate.triage_category = category
+    candidate.triage_reason = reason
+    session.flush()
+
+
 def list_candidates_for_run(session: Session, run_id: int) -> list[Candidate]:
     stmt = (
         select(Candidate)

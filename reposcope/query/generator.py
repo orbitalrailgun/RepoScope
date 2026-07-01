@@ -57,6 +57,22 @@ def _dedup(items: list[str]) -> list[str]:
     return out
 
 
+def dedup_and_cap_intents(intents: list[SearchIntent], max_count: int) -> list[SearchIntent]:
+    """Dedup by (kind, term, keyword) preserving order, then cap to max_count. Used both to
+    build the rule-based plan and to merge AI-suggested intents into it under the same budget."""
+    seen: set[tuple[str, str, str | None]] = set()
+    capped: list[SearchIntent] = []
+    for intent in intents:
+        if len(capped) >= max_count:
+            break
+        key = (intent.kind, intent.term, intent.keyword)
+        if key in seen:
+            continue
+        seen.add(key)
+        capped.append(intent)
+    return capped
+
+
 def generate_query_plan(profile: CompanyProfile, provider: str, max_search_queries: int = 20) -> QueryPlan:
     """Build a provider-scoped query plan from a company profile.
 
@@ -103,17 +119,5 @@ def generate_query_plan(profile: CompanyProfile, provider: str, max_search_queri
         ranked.append(SearchIntent(kind="users", term=domain, keyword=None, priority=5))
 
     ranked.sort(key=lambda q: q.priority)
-
-    seen: set[tuple[str, str, str | None]] = set()
-    capped: list[SearchIntent] = []
-    for intent in ranked:
-        if len(capped) >= max_search_queries:
-            break
-        key = (intent.kind, intent.term, intent.keyword)
-        if key in seen:
-            continue
-        seen.add(key)
-        capped.append(intent)
-
-    plan.search = capped
+    plan.search = dedup_and_cap_intents(ranked, max_search_queries)
     return plan

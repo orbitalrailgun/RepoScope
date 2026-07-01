@@ -40,6 +40,10 @@ class Candidate(Base):
     last_seen_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
     times_seen: Mapped[int] = mapped_column(Integer, default=1)
 
+    confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    triage_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    triage_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     evidences: Mapped[list["Evidence"]] = relationship(back_populates="candidate")
 
 

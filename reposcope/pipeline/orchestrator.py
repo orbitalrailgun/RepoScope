@@ -5,12 +5,15 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from reposcope.ai.llm_client import LLMClient
+from reposcope.ai.query_agent import generate_ai_query_terms
+from reposcope.ai.triage_agent import triage_candidates
 from reposcope.pipeline.diff import ScanDiff, compute_scan_diff
 from reposcope.profile import CompanyProfile
 from reposcope.providers.base import Candidate, SourceProvider
-from reposcope.query.generator import generate_query_plan
+from reposcope.query.generator import dedup_and_cap_intents, generate_query_plan
 from reposcope.storage.query_cache import get_cached_candidates, set_cached_candidates
-from reposcope.storage.repository import create_scan_run, finish_scan_run, upsert_candidate
+from reposcope.storage.repository import create_scan_run, finish_scan_run, list_candidates_for_run, update_triage, upsert_candidate
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +26,7 @@ class ScanSummary:
     cache_hits: int
     candidates_found: int
     new_candidates: int
+    ai_triaged: int
     diff: ScanDiff
 
 
@@ -33,8 +37,20 @@ def run_scan(
     *,
     max_search_queries: int = 20,
     cache_ttl_seconds: int = 21600,
+    llm_client: LLMClient | None = None,
+    ai_queries: bool = False,
+    ai_triage: bool = False,
+    ai_max_query_terms: int = 10,
+    ai_triage_batch_size: int = 20,
+    ai_max_triage_candidates: int = 100,
 ) -> ScanSummary:
     plan = generate_query_plan(profile, provider.name, max_search_queries=max_search_queries)
+
+    if ai_queries and llm_client is not None:
+        ai_intents = generate_ai_query_terms(profile, llm_client, max_terms=ai_max_query_terms)
+        if ai_intents:
+            plan.search = dedup_and_cap_intents(plan.search + ai_intents, max_search_queries)
+
     run = create_scan_run(session, profile.name, provider.name)
 
     stats = {"queries_run": 0, "cache_hits": 0, "total": 0, "new": 0}
@@ -79,6 +95,21 @@ def run_scan(
         _execute(f"{intent.kind}:{query_str}", f"[{provider.name}][search:{intent.kind}] {query_str}", fetch)
 
     finish_scan_run(session, run, queries_run=stats["queries_run"])
+
+    triaged = 0
+    if ai_triage and llm_client is not None:
+        candidates = list_candidates_for_run(session, run.id)
+        verdicts = triage_candidates(
+            profile,
+            candidates,
+            llm_client,
+            batch_size=ai_triage_batch_size,
+            max_candidates=ai_max_triage_candidates,
+        )
+        for candidate_id, (confidence, category, reason) in verdicts.items():
+            update_triage(session, candidate_id, confidence=confidence, category=category, reason=reason)
+        triaged = len(verdicts)
+
     diff = compute_scan_diff(session, run)
     return ScanSummary(
         scan_run_id=run.id,
@@ -87,5 +118,6 @@ def run_scan(
         cache_hits=stats["cache_hits"],
         candidates_found=stats["total"],
         new_candidates=stats["new"],
+        ai_triaged=triaged,
         diff=diff,
     )
