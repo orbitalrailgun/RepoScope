@@ -12,6 +12,8 @@ EXAMPLE_PROFILE = Path(__file__).resolve().parent.parent / "examples" / "company
 
 
 class FakeGitHubProvider:
+    name = "github"
+
     def __init__(self, tokens=None, **kwargs):
         self.tokens = tokens
 

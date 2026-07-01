@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from reposcope.providers.base import Candidate, SourceProvider
-from reposcope.ratelimit.token_pool import TokenPool
+from reposcope.ratelimit.token_pool import TokenPool, TokenStateStore
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +27,9 @@ class GitHubProvider(SourceProvider):
         tokens: list[str] | None = None,
         base_url: str = DEFAULT_BASE_URL,
         client: httpx.Client | None = None,
+        state_store: TokenStateStore | None = None,
     ) -> None:
-        self.pool = TokenPool(tokens or [])
+        self.pool = TokenPool(tokens or [], provider=self.name, state_store=state_store)
         self.base_url = base_url.rstrip("/")
         self.client = client or httpx.Client(timeout=30.0)
 

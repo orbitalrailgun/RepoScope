@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -54,3 +54,30 @@ class Evidence(Base):
 
     candidate: Mapped["Candidate"] = relationship(back_populates="evidences")
     scan_run: Mapped["ScanRun"] = relationship(back_populates="evidences")
+
+
+class RateLimitState(Base):
+    """Persists token-bucket state across CLI invocations so a fresh process doesn't
+    hammer a provider that a previous run already learned is rate-limited."""
+
+    __tablename__ = "rate_limit_state"
+    __table_args__ = (UniqueConstraint("provider", "token_fingerprint", name="uq_rate_limit_identity"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    token_fingerprint: Mapped[str] = mapped_column(String(64))  # hash, never the raw token
+    remaining: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reset_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cooldown_until: Mapped[float] = mapped_column(Float, default=0.0)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class QueryCache(Base):
+    __tablename__ = "query_cache"
+    __table_args__ = (UniqueConstraint("provider", "cache_key", name="uq_query_cache_identity"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    cache_key: Mapped[str] = mapped_column(String(500))
+    payload_json: Mapped[str] = mapped_column(Text)
+    cached_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

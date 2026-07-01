@@ -80,6 +80,9 @@ def scan(
     max_search_queries: int = typer.Option(
         20, "--max-search-queries", help="Cap on GitHub Search API queries (code/repositories/users share one rate-limit bucket)."
     ),
+    cache_ttl_seconds: int = typer.Option(
+        None, "--cache-ttl-seconds", help="Reuse cached query results younger than this (default: REPOSCOPE_CACHE_TTL_SECONDS, 0 disables caching)."
+    ),
 ) -> None:
     """Search GitHub for repositories/users linked to the company profile."""
     profile = load_profile(path)
@@ -95,15 +98,29 @@ def scan(
     init_db(engine)
 
     with session_scope(engine) as session:
-        summary = run_github_scan(profile, settings, session, max_search_queries=max_search_queries)
+        summary = run_github_scan(
+            profile, settings, session, max_search_queries=max_search_queries, cache_ttl_seconds=cache_ttl_seconds
+        )
 
         table = Table(title=f"Scan #{summary.scan_run_id} - {profile.name}")
         table.add_column("Metric")
         table.add_column("Value")
         table.add_row("Queries run", str(summary.queries_run))
+        table.add_row("Cache hits", str(summary.cache_hits))
         table.add_row("Candidates found", str(summary.candidates_found))
-        table.add_row("New candidates", str(summary.new_candidates))
+        table.add_row("New candidates (ever seen)", str(summary.new_candidates))
+        if summary.diff.previous_run_id is None:
+            table.add_row("Compared to previous scan", "no previous scan of this profile")
+        else:
+            prev_id = summary.diff.previous_run_id
+            table.add_row(f"New since scan #{prev_id}", str(len(summary.diff.new_candidates)))
+            table.add_row(f"No longer found since scan #{prev_id}", str(len(summary.diff.missing_candidates)))
         console.print(table)
+
+        if summary.diff.missing_candidates:
+            console.print("[yellow]No longer found (may be deleted/renamed/private, or just outside this run's query cap):[/yellow]")
+            for candidate in summary.diff.missing_candidates:
+                console.print(f"  - {candidate.url}")
 
         if export_path:
             count = export_candidates(session, summary.scan_run_id, export_path, export_format)

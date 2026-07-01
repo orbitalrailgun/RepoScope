@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from reposcope.providers.base import Candidate as CandidateDTO
-from reposcope.storage.models import Candidate, Evidence, ScanRun
+from reposcope.storage.models import Candidate, Evidence, QueryCache, RateLimitState, ScanRun
 
 
 def create_scan_run(session: Session, profile_name: str) -> ScanRun:
@@ -68,3 +68,62 @@ def list_candidates_for_run(session: Session, run_id: int) -> list[Candidate]:
         .distinct()
     )
     return list(session.execute(stmt).scalars())
+
+
+def get_previous_scan_run(session: Session, profile_name: str, before_run_id: int) -> ScanRun | None:
+    stmt = (
+        select(ScanRun)
+        .where(ScanRun.profile_name == profile_name, ScanRun.id < before_run_id)
+        .order_by(ScanRun.id.desc())
+        .limit(1)
+    )
+    return session.execute(stmt).scalar_one_or_none()
+
+
+def get_rate_limit_state(session: Session, provider: str, token_fingerprint: str) -> RateLimitState | None:
+    stmt = select(RateLimitState).where(
+        RateLimitState.provider == provider, RateLimitState.token_fingerprint == token_fingerprint
+    )
+    return session.execute(stmt).scalar_one_or_none()
+
+
+def upsert_rate_limit_state(
+    session: Session,
+    provider: str,
+    token_fingerprint: str,
+    *,
+    remaining: int | None,
+    reset_at: float | None,
+    cooldown_until: float,
+) -> None:
+    existing = get_rate_limit_state(session, provider, token_fingerprint)
+    if existing is None:
+        session.add(
+            RateLimitState(
+                provider=provider,
+                token_fingerprint=token_fingerprint,
+                remaining=remaining,
+                reset_at=reset_at,
+                cooldown_until=cooldown_until,
+            )
+        )
+    else:
+        existing.remaining = remaining
+        existing.reset_at = reset_at
+        existing.cooldown_until = cooldown_until
+    session.flush()
+
+
+def get_cache_entry(session: Session, provider: str, cache_key: str) -> QueryCache | None:
+    stmt = select(QueryCache).where(QueryCache.provider == provider, QueryCache.cache_key == cache_key)
+    return session.execute(stmt).scalar_one_or_none()
+
+
+def upsert_cache_entry(session: Session, provider: str, cache_key: str, payload_json: str) -> None:
+    existing = get_cache_entry(session, provider, cache_key)
+    if existing is None:
+        session.add(QueryCache(provider=provider, cache_key=cache_key, payload_json=payload_json))
+    else:
+        existing.payload_json = payload_json
+        existing.cached_at = dt.datetime.utcnow()
+    session.flush()

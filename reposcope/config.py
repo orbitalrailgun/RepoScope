@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     db_dsn: str = Field(default="sqlite:///./reposcope.db", alias="REPOSCOPE_DB_DSN")
     log_level: str = Field(default="INFO", alias="REPOSCOPE_LOG_LEVEL")
+    cache_ttl_seconds: int = Field(default=21600, alias="REPOSCOPE_CACHE_TTL_SECONDS")  # 6h
 
     github_tokens: str = Field(default="", alias="GITHUB_TOKENS")
     gitlab_tokens: str = Field(default="", alias="GITLAB_TOKENS")
