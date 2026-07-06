@@ -31,7 +31,12 @@ class Settings(BaseSettings):
     llm_api_key: str = Field(default="ollama", alias="LLM_API_KEY")
     llm_model: str = Field(default="llama3.1", alias="LLM_MODEL")
     ai_max_query_terms: int = Field(default=10, alias="REPOSCOPE_AI_MAX_QUERY_TERMS")
-    ai_triage_batch_size: int = Field(default=20, alias="REPOSCOPE_AI_TRIAGE_BATCH_SIZE")
+    ai_triage_max_retries: int = Field(default=5, alias="REPOSCOPE_AI_TRIAGE_MAX_RETRIES")
+    # Not sending max_tokens at all does NOT mean "unlimited" - many OpenAI-compatible
+    # gateways apply their own conservative default in that case (observed: still truncating
+    # a "reasoning" model's single-verdict response). An explicit generous number actually
+    # overrides that default; None still exists for providers that truly need it omitted.
+    ai_triage_max_tokens: int | None = Field(default=128000, alias="REPOSCOPE_AI_TRIAGE_MAX_TOKENS")
     ai_max_triage_candidates: int = Field(default=100, alias="REPOSCOPE_AI_MAX_TRIAGE_CANDIDATES")
 
     @property

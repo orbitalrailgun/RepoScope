@@ -8,7 +8,7 @@ from reposcope.cli import app
 from reposcope.providers.base import Candidate
 
 runner = CliRunner()
-EXAMPLE_PROFILE = Path(__file__).resolve().parent.parent / "examples" / "company_profile.example.yaml"
+EXAMPLE_PROFILE = Path(__file__).resolve().parent.parent / "examples" / "company_profile.example.json"
 
 
 class FakeGitHubProvider:

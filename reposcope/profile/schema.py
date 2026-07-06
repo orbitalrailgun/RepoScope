@@ -10,7 +10,17 @@ class KnownOrgs(BaseModel):
 
 
 class Employee(BaseModel):
-    name: str
+    """All fields are optional except that an employee entry with no identifying
+    information at all is useless. first_name/patronymic/last_name feed pattern-based
+    email guessing (see CompanyProfile.email_patterns); usernames/emails are used as-is,
+    already-known accounts. patronymic is optional even when first_name/last_name are set
+    - patterns referencing it are simply skipped for employees without one.
+    """
+
+    name: str = ""
+    first_name: str | None = None
+    patronymic: str | None = None
+    last_name: str | None = None
     usernames: list[str] = Field(default_factory=list)
     emails: list[str] = Field(default_factory=list)
 

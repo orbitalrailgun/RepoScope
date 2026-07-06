@@ -12,7 +12,7 @@ class _FakeLLMClient:
         self.triage_result = triage_result
         self.calls = []
 
-    def complete_json(self, system_prompt, user_prompt, schema):
+    def complete_json(self, system_prompt, user_prompt, schema, **kwargs):
         self.calls.append((schema, user_prompt))
         return self.query_result if schema.__name__ == "QueryExpansion" else self.triage_result
 

@@ -20,7 +20,7 @@ from reposcope.storage.db import get_engine, init_db, session_scope
 app = typer.Typer(add_completion=False, help="RepoScope - OSINT recon for company-linked public repositories.")
 console = Console()
 
-_EXAMPLE_PROFILE = Path(__file__).resolve().parent.parent / "examples" / "company_profile.example.yaml"
+_EXAMPLE_PROFILE = Path(__file__).resolve().parent.parent / "examples" / "company_profile.example.json"
 
 
 def _version_callback(value: bool) -> None:
@@ -32,13 +32,14 @@ def _version_callback(value: bool) -> None:
 @app.callback()
 def main(
     version: bool = typer.Option(False, "--version", callback=_version_callback, is_eager=True, help="Show version and exit."),
+    log_file: Path = typer.Option(None, "--log-file", help="Also write full logs to this file (in addition to the console)."),
 ) -> None:
     settings = get_settings()
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, log_file=log_file)
 
 
 @app.command("validate-profile")
-def validate_profile(path: Path = typer.Argument(..., help="Path to a company profile YAML file.")) -> None:
+def validate_profile(path: Path = typer.Argument(..., help="Path to a company profile JSON file.")) -> None:
     """Load a company profile and print a summary, or report validation errors."""
     try:
         profile = load_profile(path)
@@ -86,7 +87,7 @@ def _missing_credentials_hint(provider_name: str, settings) -> str | None:
 
 @app.command("scan")
 def scan(
-    path: Path = typer.Argument(..., help="Path to a company profile YAML file."),
+    path: Path = typer.Argument(..., help="Path to a company profile JSON file."),
     providers: list[str] = typer.Option(
         list(PROVIDER_NAMES), "--provider", help="Provider(s) to scan (repeatable). Defaults to all of: " + ", ".join(PROVIDER_NAMES)
     ),
@@ -143,7 +144,8 @@ def scan(
                     ai_queries=ai_queries,
                     ai_triage=ai_triage,
                     ai_max_query_terms=settings.ai_max_query_terms,
-                    ai_triage_batch_size=settings.ai_triage_batch_size,
+                    ai_triage_max_retries=settings.ai_triage_max_retries,
+                    ai_triage_max_tokens=settings.ai_triage_max_tokens,
                     ai_max_triage_candidates=settings.ai_max_triage_candidates,
                 )
             finally:

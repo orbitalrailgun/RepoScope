@@ -8,7 +8,7 @@ class _FakeLLMClient:
         self.result = result
         self.calls = []
 
-    def complete_json(self, system_prompt, user_prompt, schema):
+    def complete_json(self, system_prompt, user_prompt, schema, **kwargs):
         self.calls.append((system_prompt, user_prompt))
         return self.result
 

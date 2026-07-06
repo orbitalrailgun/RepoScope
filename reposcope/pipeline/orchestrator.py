@@ -41,7 +41,8 @@ def run_scan(
     ai_queries: bool = False,
     ai_triage: bool = False,
     ai_max_query_terms: int = 10,
-    ai_triage_batch_size: int = 20,
+    ai_triage_max_retries: int = 5,
+    ai_triage_max_tokens: int | None = None,
     ai_max_triage_candidates: int = 100,
 ) -> ScanSummary:
     plan = generate_query_plan(profile, provider.name, max_search_queries=max_search_queries)
@@ -103,7 +104,8 @@ def run_scan(
             profile,
             candidates,
             llm_client,
-            batch_size=ai_triage_batch_size,
+            max_retries=ai_triage_max_retries,
+            max_tokens=ai_triage_max_tokens,
             max_candidates=ai_max_triage_candidates,
         )
         for candidate_id, (confidence, category, reason) in verdicts.items():

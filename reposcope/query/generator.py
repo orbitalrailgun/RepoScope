@@ -57,6 +57,41 @@ def _dedup(items: list[str]) -> list[str]:
     return out
 
 
+# Patterns using these placeholders are skipped for employees with no patronymic set,
+# rather than leaving the literal "{patronymic}"/"{p}" token in the generated string.
+_PATRONYMIC_PLACEHOLDERS = ("{patronymic}", "{p}")
+
+
+def _apply_email_pattern(pattern: str, first_name: str, last_name: str, patronymic: str | None) -> str | None:
+    if any(token in pattern for token in _PATRONYMIC_PLACEHOLDERS) and not patronymic:
+        return None
+    value = pattern.replace("{first}", first_name).replace("{f}", first_name[0])
+    value = value.replace("{last}", last_name).replace("{surname}", last_name).replace("{l}", last_name[0])
+    if patronymic:
+        value = value.replace("{patronymic}", patronymic).replace("{p}", patronymic[0])
+    return value
+
+
+def expand_email_patterns(profile: CompanyProfile) -> list[str]:
+    """Fill profile.email_patterns placeholders with each employee's structured name
+    fields, producing candidate emails to search for alongside any explicitly-known ones.
+
+    Supported placeholders: {first}/{f} (first name/initial), {patronymic}/{p}
+    (patronymic/initial, optional), {last}/{surname}/{l} (last name/initial).
+    Employees missing first_name or last_name are skipped entirely; a pattern needing a
+    patronymic is skipped just for employees who don't have one set.
+    """
+    results: list[str] = []
+    for pattern in profile.email_patterns:
+        for emp in profile.employees:
+            if not (emp.first_name and emp.last_name):
+                continue
+            value = _apply_email_pattern(pattern, emp.first_name, emp.last_name, emp.patronymic)
+            if value is not None:
+                results.append(value)
+    return _dedup(results)
+
+
 def dedup_and_cap_intents(intents: list[SearchIntent], max_count: int) -> list[SearchIntent]:
     """Dedup by (kind, term, keyword) preserving order, then cap to max_count. Used both to
     build the rule-based plan and to merge AI-suggested intents into it under the same budget."""
@@ -93,30 +128,35 @@ def generate_query_plan(profile: CompanyProfile, provider: str, max_search_queri
 
     ranked: list[SearchIntent] = []
 
-    # Priority 0: exact employee-email hits in code - specific, low false-positive rate.
+    # Priority 0: exact, already-known employee emails - highest confidence.
     emails = _dedup([e for emp in profile.employees for e in emp.emails])
     for email in emails:
         ranked.append(SearchIntent(kind="code", term=email, keyword=None, priority=0))
 
+    # Priority 1: emails guessed from email_patterns + employee name parts - still an
+    # exact-string search, just one step removed from a confirmed real address.
+    for email in expand_email_patterns(profile):
+        ranked.append(SearchIntent(kind="code", term=email, keyword=None, priority=1))
+
     domains = _dedup(profile.domains)
     for domain in domains:
         for keyword in SECRET_KEYWORDS:
-            ranked.append(SearchIntent(kind="code", term=domain, keyword=keyword, priority=1))
+            ranked.append(SearchIntent(kind="code", term=domain, keyword=keyword, priority=2))
 
     brand_terms = _dedup(profile.brands + profile.aliases)
     for term in brand_terms:
         for keyword in SECRET_KEYWORDS:
-            ranked.append(SearchIntent(kind="code", term=term, keyword=keyword, priority=2))
+            ranked.append(SearchIntent(kind="code", term=term, keyword=keyword, priority=3))
 
     if profile.name:
         for keyword in SECRET_KEYWORDS:
-            ranked.append(SearchIntent(kind="code", term=profile.name, keyword=keyword, priority=3))
+            ranked.append(SearchIntent(kind="code", term=profile.name, keyword=keyword, priority=4))
 
     for term in _dedup([profile.name, *profile.aliases, *profile.brands]):
-        ranked.append(SearchIntent(kind="repositories", term=term, keyword=None, priority=4))
+        ranked.append(SearchIntent(kind="repositories", term=term, keyword=None, priority=5))
 
     for domain in domains:
-        ranked.append(SearchIntent(kind="users", term=domain, keyword=None, priority=5))
+        ranked.append(SearchIntent(kind="users", term=domain, keyword=None, priority=6))
 
     ranked.sort(key=lambda q: q.priority)
     plan.search = dedup_and_cap_intents(ranked, max_search_queries)

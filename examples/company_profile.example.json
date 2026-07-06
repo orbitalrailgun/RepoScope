@@ -1,0 +1,29 @@
+{
+  "company": {
+    "name": "Acme Corp",
+    "aliases": ["Acme", "АО Акме"],
+    "brands": ["AcmePay", "AcmeCloud"],
+    "domains": ["acme.com", "acme-corp.ru"],
+    "email_patterns": [
+      "{first}.{last}@acme.com",
+      "{f}{last}@acme.com",
+      "{f}{p}{surname}@acme.com"
+    ],
+    "known_orgs": {
+      "github": ["acme-corp"],
+      "gitlab": [],
+      "bitbucket": []
+    },
+    "employees": [
+      {
+        "name": "Ivan Petrovich Sidorov",
+        "first_name": "ivan",
+        "patronymic": "petrovich",
+        "last_name": "sidorov",
+        "usernames": ["isidorov", "ivan.sidorov"],
+        "emails": ["i.sidorov@acme.com"]
+      }
+    ],
+    "exclude_keywords": ["acme"]
+  }
+}

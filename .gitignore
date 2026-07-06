@@ -46,3 +46,6 @@ profiles/local/
 
 # OS
 .DS_Store
+
+# reposcope profile
+*.reposcope
